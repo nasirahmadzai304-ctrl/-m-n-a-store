@@ -338,13 +338,14 @@ const ready=()=>au||(toast('Sign-in isn’t connected yet'),false),fail=e=>{cons
 'auth/too-many-requests':'Too many attempts. Try again later.',
 'auth/account-exists-with-different-credential':'This email is already used with another sign-in method.'};
 toast(M[c]||(e&&e.message)||'Sign-in failed')};
+if(au)au.getRedirectResult().catch(fail);
 const valid=()=>$('#em').checkValidity()&&$('#em').value&&$('#pw').value.length>=6;
 let side=1;const dodge=()=>{if(!valid()&&!RM){side=-side;$('#go').style.translate=side*70+'px'}};
 $('#go').onpointerenter=dodge;
 $('#lg').addEventListener('input',()=>{const v=valid();$('#go').classList.toggle('ok',!!v);if(v)$('#go').style.translate='0px'});
 $('#lg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.matches('[data-x]'))return;
 if(b.id=='go'||b.hasAttribute('data-new')){if(!valid()){dodge();return toast('Enter your email and a password')}if(!ready())return;au[b.id=='go'?'signInWithEmailAndPassword':'createUserWithEmailAndPassword']($('#em').value,$('#pw').value).catch(fail)}
-const p=b.dataset.p;if(p&&ready()){const x=p=='google'?new firebase.auth.GoogleAuthProvider():p=='facebook'?new firebase.auth.FacebookAuthProvider():new firebase.auth.OAuthProvider('apple.com');au.signInWithPopup(x).catch(fail)}
+const p=b.dataset.p;if(p&&ready()){const x=p=='google'?new firebase.auth.GoogleAuthProvider():p=='facebook'?new firebase.auth.FacebookAuthProvider():new firebase.auth.OAuthProvider('apple.com');(p=='google'?au.signInWithRedirect(x):au.signInWithPopup(x)).catch(fail)}
 if(b.hasAttribute('data-out')&&ready())au.signOut().then(()=>toast('Signed out'))});
 $('#add').onclick=()=>{if(!FIREBASE)return toast('Publishing is disabled until the secure Firebase backend is configured.');au&&au.currentUser?$('#ad').classList.add('on'):openLogin()};
 $('#pf').addEventListener('click',e=>{if(e.target.closest('[data-login]'))openLogin()});
