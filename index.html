@@ -144,7 +144,8 @@ input,textarea,select,::file-selector-button{background:linear-gradient(180deg,#
 <div><label>Category</label><select id="ac"><option>Productivity</option><option>Games</option><option>Social</option><option>Music</option><option>Photo</option><option>Health</option><option>Finance</option><option>Travel</option><option>Tools</option></select></div>
 <div><label>Version</label><input id="av" value="1.0.0"></div>
 <div><label>Description</label><textarea id="ad2" rows="3" maxlength="400"></textarea></div>
-<div><label>APK file</label><input id="apk" type="file" accept=".apk,application/vnd.android.package-archive"></div>
+<div><label>APK download link (GitHub Releases)</label><input id="apu" type="url" inputmode="url" autocapitalize="off" placeholder="https://github.com/…/releases/download/v1.0/app.apk"></div>
+<div><label>File size (MB)</label><input id="asz" type="number" inputmode="decimal" min="0.1" max="2000" step="0.1" placeholder="e.g. 25"></div>
 <div><label>Icon (image)</label><input id="ic" type="file" accept="image/*"></div>
 <div><label>Screenshots (up to 3)</label><input id="sc" type="file" accept="image/*" multiple></div>
 <button id="sub" class="big glass">Submit for approval</button></div></div></section>
@@ -163,6 +164,7 @@ const okImg=s=>typeof s=='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(s
 const S=[];
 let cloud=[],pend=[],loc=[],dbm=null,cur=null,q='',cat='All',sort='top',RM=matchMedia('(prefers-reduced-motion:reduce)').matches,U={id:null,admin:false,name:ls.get('ln')||''},introOn=true,busy=false,ax=-12,ay=-25,drag=false,sc=0;
 const me=()=>U.id||'local';
+const GHREL=/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/(?:download\/[^\/\s?#]+|latest\/download)\/[^\/\s?#]+\.apk$/i;
 /* local storage for APK files */
 let idbP;try{idbP=new Promise((r,j)=>{const o=indexedDB.open('lion',1);o.onupgradeneeded=()=>{o.result.createObjectStore('a',{keyPath:'id'});o.result.createObjectStore('f')};o.onsuccess=()=>r(o.result);o.onerror=()=>j()})}catch(e){idbP=Promise.reject()}
 const idb=(st,m,...a)=>idbP.then(d=>new Promise((r,j)=>{const o=d.transaction(st,/^get/.test(m)?'readonly':'readwrite').objectStore(st)[m](...a);o.onsuccess=()=>r(o.result);o.onerror=()=>j()})).catch(()=>null);
@@ -171,12 +173,21 @@ idb('a','getAll').then(r=>{loc=r||[];render()});
 try{dbm=c&&await c.use('db')}catch(e){}
 if(dbm){const f=(k,fn)=>dbm.collection(k).onSnapshot(s=>{fn(s.docs.map(d=>({...d.data(),id:d.id})));render()},()=>{});f('apps',x=>cloud=x);f('pending',x=>pend=x)}else U.admin=false})();
 /* data */
-const list=()=>[...S,...cloud,...(dbm?pend.filter(a=>a.own===U.id):loc)].filter(a=>a.st=='ok'||a.own===me());
-function render(){const L=list(),k=q.toLowerCase();
+const list=()=>[...S,...cloud,...(dbm?pend.filter(a=>U.admin||a.own===U.id):loc)].filter(a=>a.st=='ok'||(U.admin&&dbm)||a.own===me());
+const rvb=id=>`<div class="rv"><button class="ok" data-ap="${esc(id)}">✓ Accept</button><button class="no" data-rj="${esc(id)}">✕ Reject</button></div>`;
+async function review(b){if(window.hold||!U.admin||!dbm)return;const ok=b.hasAttribute('data-ap'),id=b.dataset.ap||b.dataset.rj,r=pend.find(x=>x.id==id);if(!r)return;
+if(!ok&&!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Tap again to reject';setTimeout(()=>{if(b.isConnected&&!window.hold){b.classList.remove('arm');b.textContent='✕ Reject'}},3000);return}
+window.hold=true;const w=b.offsetWidth;b.parentNode.classList.add('busy');b.classList.add('go');b.textContent='';b.animate([{width:w+'px'},{width:'46px'}],{duration:RM?1:450,easing:'cubic-bezier(.3,1.5,.5,1)'});
+try{const job=(async()=>{if(ok)await dbm.doc('apps/'+id).set({...r,st:'ok'});await dbm.doc('pending/'+id).delete()})();
+await Promise.race([job,new Promise((_,no)=>setTimeout(()=>no({code:'no response, check your connection'}),12000))]);
+b.classList.add('done');b.textContent=ok?'✓':'✕';await new Promise(z=>setTimeout(z,850));toast(ok?'Accepted and published':'Rejected')}
+catch(x){toast('Could not '+(ok?'accept':'reject')+': '+(x.code||x.message))}
+window.hold=false;render();if($('#pf').classList.contains('on'))openP()}
+function render(){if(window.hold)return;const L=list(),k=q.toLowerCase();
 $('#chips').innerHTML=['All',...new Set(L.map(a=>a.cat))].map(c=>`<button class="chip glass${c==cat?' on':''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
 let r=L.filter(a=>(cat=='All'||a.cat==cat)&&(!k||[a.name,a.dev,a.cat].some(s=>String(s).toLowerCase().includes(k))));
 r.sort((a,b)=>sort=='top'?b.rate-a.rate:sort=='new'?String(b.upd).localeCompare(a.upd):sort=='size'?a.mb-b.mb:a.name.localeCompare(b.name));
-$('#grid').innerHTML=r.length?r.map((a,i)=>`<article class="card glass" data-id="${esc(a.id)}" style="--i:${i}"><div class="ic" style="--h:${+a.h||30}">${ico(a)}</div><div><h3>${esc(a.name)}</h3><p class="mu">${esc(a.dev)} · ${esc(a.cat)}</p><p class="mu">★ ${a.rate||'New'} · ${a.mb} MB</p>${a.st!='ok'?'<p class="bd">Pending review</p>':''}</div><button class="go2" data-get>Get</button></article>`).join(''):`<p class="empty">${L.length?'No apps match your search.':'No apps yet. Press + to add the first one.'}</p>`}
+$('#grid').innerHTML=r.length?r.map((a,i)=>`<article class="card glass${a.st!='ok'&&U.admin?' pd':''}" data-id="${esc(a.id)}" style="--i:${i}"><div class="ic" style="--h:${+a.h||30}">${ico(a)}</div><div><h3>${esc(a.name)}</h3><p class="mu">${esc(a.dev)} · ${esc(a.cat)}</p><p class="mu">★ ${a.rate||'New'} · ${a.mb} MB</p>${a.st!='ok'?'<p class="bd">Pending review</p>':''}</div><button class="go2" data-get>Get</button>${a.st!='ok'&&U.admin?rvb(a.id):''}</article>`).join(''):`<p class="empty">${L.length?'No apps match your search.':'No apps yet. Press + to add the first one.'}</p>`}
 const ico=a=>okImg(a.img)?`<img src="${okImg(a.img)}" alt="">`:esc(a.g||a.name[0]);
 const ss=()=>'<div class="ss"><b></b><b></b><i></i><b></b><b></b></div>';
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e.t);e.t=setTimeout(()=>e.classList.remove('on'),Math.max(2800,String(t).length*70))};
@@ -185,7 +196,7 @@ document.addEventListener('pointermove',e=>{pt.x=e.clientX/innerWidth*2-1;pt.y=-
 document.addEventListener('pointerout',e=>{const g=e.target.closest&&e.target.closest('.card');if(g){g.style.setProperty('--rx','0deg');g.style.setProperty('--ry','0deg')}});
 $('#q').oninput=e=>{q=e.target.value.trim();render()};$('#sort').onchange=e=>{sort=e.target.value;render()};
 $('#chips').onclick=e=>{const b=e.target.closest('[data-c]');if(b){cat=b.dataset.c;render()}};
-$('#grid').onclick=e=>{const c=e.target.closest('.card');if(!c)return;const a=list().find(x=>x.id==c.dataset.id);e.target.closest('[data-get]')?startDl(a):open(a.id)};
+$('#grid').onclick=e=>{const v=e.target.closest('[data-ap],[data-rj]');if(v)return review(v);if(e.target.closest('.rv'))return;const c=e.target.closest('.card');if(!c)return;const a=list().find(x=>x.id==c.dataset.id);e.target.closest('[data-get]')?startDl(a):open(a.id)};
 document.addEventListener('keydown',e=>e.key=='Escape'&&closeAll());
 function closeAll(){$$('.sheet').forEach(s=>s.classList.remove('on'));dlTok++;cur=null}
 $$('.sheet').forEach(s=>s.addEventListener('click',e=>{if(e.target==s||e.target.closest('[data-x]'))closeAll()}));
@@ -213,7 +224,7 @@ async function startDl(a){if(!a)return;const t=++dlTok,o=$('#dl'),n=$('#dn'),m=$
 for(let i=5;i>0;i--){if(t!=dlTok)return;n.textContent=i;m.textContent='Your download starts in '+i+' s';gsap.fromTo(n,{scale:1.7,opacity:0},{scale:1,opacity:1,duration:.6,ease:'back.out(2)'});gsap.fromTo('#ring',{strokeDashoffset:(5-i)/5*377},{strokeDashoffset:(6-i)/5*377,duration:1,ease:'none'});await wait(1000)}
 if(t!=dlTok)return;n.textContent='✓';m.textContent='Verifying package…';gsap.to(bar,{width:'70%',duration:1.2,ease:'power2.out'});
 if(a.storagePath&&window.firebase&&firebase.storage){try{const u=await firebase.storage().ref(a.storagePath).getDownloadURL();const parsed=new URL(u);if(parsed.protocol!=='https:'||!['firebasestorage.googleapis.com','storage.googleapis.com'].includes(parsed.hostname))throw new Error('Unsafe storage URL');location.href=parsed.href;m.textContent='Download started.';return}catch(e){m.textContent='Download unavailable: this app may not be approved or storage access is blocked.';return}}
-if(a.url){let safeUrl=null;try{const u=new URL(a.url);if(u.protocol==='https:'&&['firebasestorage.googleapis.com','storage.googleapis.com'].includes(u.hostname))safeUrl=u.href}catch(_){}if(!safeUrl){m.textContent='Blocked: unsafe download address.';return}location.href=safeUrl;m.textContent='Download started.';return}
+if(a.url){let safeUrl=null;try{const u=new URL(a.url);if(u.protocol==='https:'&&(['firebasestorage.googleapis.com','storage.googleapis.com'].includes(u.hostname)||(u.hostname==='github.com'&&GHREL.test(u.href))))safeUrl=u.href}catch(_){}if(!safeUrl){m.textContent='Blocked: unsafe download address.';return}location.href=safeUrl;m.textContent='Download started.';return}
 let blob=a.hash?await idb('f','get',a.id):null,name,data,note='';
 const slug=a.name.toLowerCase().replace(/\W+/g,'-');
 if(blob){const v=await verify(blob);if(!v.ok){m.textContent='Blocked: this file is not a valid APK package.';return}data=blob;name=`${slug}-${a.ver}.apk.zip`;note='Rename to .apk after saving. SHA-256 '+v.hash.slice(0,12)+'… verified.'}
@@ -223,21 +234,19 @@ try{const d=await window.claude.use('downloads');if(!d)throw{code:'unavailable'}
 /* add app + profile */
 const rs=(f,m)=>f?new Promise(r=>{const i=new Image,u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,m/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);r(c.toDataURL('image/jpeg',.6))};i.onerror=()=>r(null);i.src=u}):Promise.resolve(null);
 $('#add').onclick=()=>{if(dbm&&!U.id)return toast('Sign in to add apps');$('#ad').classList.add('on')};
-$('#sub').onclick=async()=>{if(!dbm||!au||!au.currentUser)return toast('Secure publishing is unavailable. Connect and configure the Firebase backend first.');const f=$('#apk').files[0],nm=$('#an').value.trim(),desc=$('#ad2').value.trim(),ver=$('#av').value.trim()||'1.0.0';if(!nm||!f)return toast('Add an app name and an APK file');if(nm.length>70||/[\u0000-\u001f<>]/.test(nm))return toast('App name contains invalid characters or is too long');if(desc.length>2000)return toast('Description must be 2,000 characters or less');if(!/^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$/.test(ver))return toast('Version format is invalid');if(f.size<1||f.size>150*1024*1024)return toast('APK files must be between 1 byte and 150 MB');
+$('#sub').onclick=async()=>{if(!dbm||!au||!au.currentUser)return toast('Secure publishing is unavailable. Connect and configure the Firebase backend first.');const apkUrl=$('#apu').value.trim(),mb=parseFloat($('#asz').value),nm=$('#an').value.trim(),desc=$('#ad2').value.trim(),ver=$('#av').value.trim()||'1.0.0';if(!nm||!apkUrl)return toast('Add an app name and the APK download link');if(!GHREL.test(apkUrl))return toast('Use a GitHub Releases link that ends with .apk');if(!(mb>0&&mb<=2000))return toast('Enter the file size in MB');if(nm.length>70||/[\u0000-\u001f<>]/.test(nm))return toast('App name contains invalid characters or is too long');if(desc.length>2000)return toast('Description must be 2,000 characters or less');if(!/^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$/.test(ver))return toast('Version format is invalid');
 if(!U.name||U.name.length>30)return toast('Set a valid developer name in Profile first');
-const v=await verify(f);if(!v.ok)return toast('Basic APK structure check failed. This is not a malware scan.');
+
 const img=await rs($('#ic').files[0],96),shots=(await Promise.all([...$('#sc').files].slice(0,3).map(x=>rs(x,360)))).filter(Boolean),id='u'+Date.now().toString(36),
-rec={id,name:nm,dev:U.name,cat:$('#ac').value,desc:$('#ad2').value.trim()||'No description yet.',ver:$('#av').value||'1.0.0',mb:+(f.size/1048576).toFixed(1),upd:new Date().toISOString().slice(0,10),h:Math.floor(Math.random()*360),g:nm[0].toUpperCase(),img,shots,rate:0,rev:0,st:'pending',own:me(),hash:v.hash};
-await idb('f','put',f,id);
-swallow(rec,async()=>{try{if(dbm&&au&&au.currentUser){const storagePath='apks/'+au.currentUser.uid+'/'+id;const sr=firebase.storage().ref(storagePath);await sr.put(f,{contentType:'application/vnd.android.package-archive',customMetadata:{ownerUid:au.currentUser.uid,appId:id}});rec.storagePath=storagePath;await dbm.doc('pending/'+id).set(rec);await idb('f','delete',id)}else{throw new Error('Secure backend is not configured')}toast('Submitted for administrator review.');['#an','#ad2','#apk','#ic','#sc'].forEach(s=>$(s).value='')}catch(e){toast('Upload failed: '+(e.code||e.message))}render()})};
+rec={id,name:nm,dev:U.name,cat:$('#ac').value,desc:$('#ad2').value.trim()||'No description yet.',ver:$('#av').value||'1.0.0',mb:+mb.toFixed(1),upd:new Date().toISOString().slice(0,10),h:Math.floor(Math.random()*360),g:nm[0].toUpperCase(),img,shots,rate:0,rev:0,st:'pending',own:me(),url:apkUrl};
+swallow(rec,async()=>{try{if(dbm&&au&&au.currentUser){await dbm.doc('pending/'+id).set(rec)}else{throw new Error('Secure backend is not configured')}toast('Submitted for administrator review.');['#an','#ad2','#apu','#asz','#ic','#sc'].forEach(s=>$(s).value='')}catch(e){toast(e.code=='permission-denied'?'Not allowed yet. Check the Firestore rules in Firebase.':(e.code=='unavailable'||e.code=='not-found')?'Database is not ready. Create the Firestore database in Firebase.':'Could not submit: '+(e.code||e.message))}render()})};
 $('#prof').onclick=openP;
 function openP(){const n=$('#pf .in');n.innerHTML=`<button class="x glass" data-x>×</button><h2 style="font:400 28px Marcellus,serif">Developer profile</h2><p class="mu" style="margin-top:6px">${U.id?'You’re signed in.':'Sign in to publish your apps.'} </p>
 <div class="fm"><button class="big glass" data-login>Sign in or out</button><div><label>Developer name</label><input id="pn" value="${esc(U.name)}" maxlength="30"></div><button class="big glass" id="ps">Save profile</button><button class="big glass" id="rmb">Reduced motion: ${RM?'on':'off'}</button></div>
-${U.admin?`<h3 class="t">Approval queue</h3>${(dbm?pend:loc.filter(a=>a.st=='pending')).map(a=>`<div class="q"><span>${esc(a.name)}<br><span class="mu">${esc(a.dev)} · ${a.mb} MB</span></span><span><button data-ap="${esc(a.id)}">Approve</button> <button data-rj="${esc(a.id)}">Reject</button></span></div>`).join('')||'<p class="mu">Nothing waiting for review.</p>'}`:''}`;$('#pf').classList.add('on')}
+${U.admin?`<h3 class="t">Approval queue</h3>${(dbm?pend:loc.filter(a=>a.st=='pending')).map(a=>`<div class="q"><span>${esc(a.name)}<br><span class="mu">${esc(a.dev)} · ${a.mb} MB${a.url?'<br>'+esc(a.url):''}</span></span>${rvb(a.id)}</div>`).join('')||'<p class="mu">Nothing waiting for review.</p>'}`:''}`;$('#pf').classList.add('on')}
 $('#pf').addEventListener('click',async e=>{const t=e.target;if(t.id=='ps'){U.name=$('#pn').value.trim();ls.set('ln',U.name);toast('Profile saved')}
 if(t.id=='rmb'){setRM(!RM);openP()}
-const ap=t.dataset.ap,rj=t.dataset.rj,id=ap||rj;if(!id)return;const r=(dbm?pend:loc).find(x=>x.id==id);if(!r)return;
-try{if(dbm){if(ap)await dbm.doc('apps/'+id).set({...r,st:'ok'});await dbm.doc('pending/'+id).delete()}else if(ap){r.st='ok';await idb('a','put',r)}else{loc=loc.filter(x=>x!=r);await idb('a','delete',id);await idb('f','delete',id)}toast(ap?'Approved and published':'Rejected')}catch(x){toast('Only administrators can review apps')}render();openP()});
+const v=t.closest('[data-ap],[data-rj]');if(v)review(v)});
 function setRM(v){RM=v;document.body.classList.toggle('rm',v);gsap.globalTimeline.timeScale(v?20:1)}if(RM)setRM(true);
 /* 3D lion */
 const pt={x:0,y:0,sx:0,sy:0},jw={open:0},LK=new THREE.Vector3(),H=new THREE.Group(),E=[],hits=[];let R,C,S3=new THREE.Scene(),J=new THREE.Group();
@@ -352,7 +361,7 @@ $('#sb').onclick=()=>{menu();$('#sm').hidden=!$('#sm').hidden};
 $('#sm').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;sort=so.value=b.dataset.v;$('#sb').textContent=b.textContent+' ▾';$('#sm').hidden=true;render()};
 addEventListener('click',e=>{if(!e.target.closest('#sb,#sm'))$('#sm').hidden=true});
 /* water touch + cursor light */
-addEventListener('pointerdown',e=>{const b=e.target.closest('button,.card,.sub,#wa');if(!b||RM)return;const r=b.getBoundingClientRect(),w=document.createElement('span');w.className='rp';w.style.left=e.clientX-r.left+'px';w.style.top=e.clientY-r.top+'px';b.append(w);setTimeout(()=>w.remove(),700);b.animate([{scale:'1'},{scale:'.93 .97'},{scale:'1.05 .95'},{scale:'.98 1.03'},{scale:'1'}],{duration:550,easing:'ease-out'})},true);
+addEventListener('pointerdown',e=>{const b=e.target.closest('button,.card,.sub,#wa');if(!b||RM)return;const r=b.getBoundingClientRect(),w=document.createElement('span');w.className='rp';w.style.left=e.clientX-r.left+'px';w.style.top=e.clientY-r.top+'px';b.append(w);setTimeout(()=>w.remove(),700);b.animate((b.matches('.card')?[1,.97,1.02,.99,1]:[1,.85,1.13,.93,1.05,.98,1]).map(v=>({scale:v})),{duration:750,easing:'ease-out'})},true);
 const glow=e=>{$('#gl').style.transform=`translate(${e.clientX}px,${e.clientY}px)`;$('#gl').style.opacity=1};
 addEventListener('pointermove',glow);addEventListener('pointerdown',glow);
 addEventListener('pointerup',e=>{if(e.pointerType!='mouse')$('#gl').style.opacity=0});
@@ -374,4 +383,20 @@ lk.onpointermove=e=>{if(!bar)return;hot&&hot.classList.remove('hot');const h=doc
 lk.onpointerup=()=>end(true);lk.onpointercancel=()=>end(false);lk.onclick=e=>{if(!e.detail)pick()};lk.oncontextmenu=e=>e.preventDefault();
 if(doc){const a=doc.collection('reactions').onSnapshot(s=>{Rx={};s.forEach(x=>Rx[x.id]=x.data().r);paint()}),b=doc.collection('comments').orderBy('at','desc').limit(50).onSnapshot(s=>{Cm=s.docs.map(x=>({...x.data(),id:x.id}));paint()});box._u=()=>{a();b()}}else save(()=>{})}
 $('#grid').insertAdjacentHTML('afterend','<div id="site" class="socw"></div>');social($('#site'),'site');
+</script><style>.card.pd{order:-1;flex-wrap:wrap}.rv{display:flex;flex-basis:100%;gap:10px;justify-content:center}
+.rv button{position:relative;overflow:hidden;flex:1;min-width:0;height:46px;padding:0 8px;border-radius:99px;border:1px solid #ffffff66;color:#fff;font-weight:700;white-space:nowrap;box-shadow:inset 0 1px 1px #fff8;transition:opacity .25s}
+.rv .ok{background:linear-gradient(135deg,#22c55ecc,#15803d99)}.rv .no{background:linear-gradient(135deg,#ef4444cc,#991b1b99)}
+.rv.busy button:not(.go){display:none}.rv button.go{flex:0 0 46px;padding:0;font-size:22px}
+.rv button.go:not(.done)::after{content:'';position:absolute;inset:13px;border-radius:50%;border:2px solid #fff;border-top-color:transparent;animation:rvs .7s linear infinite}
+@keyframes rvs{to{rotate:360deg}}</style>
+<script>
+/* Stagger */
+(()=>{const stag=l=>{if(RM)return;l.filter(c=>c.nodeType==1&&!c.matches('.x,.spin,.rp')).forEach((c,i)=>c.animate([{opacity:0,translate:'0 28px'},{opacity:1,translate:'0 0'}],{duration:480,delay:i*70,easing:'cubic-bezier(.2,.9,.25,1.25)',fill:'backwards'}))};
+document.querySelectorAll('.sheet').forEach(sh=>{const n=sh.querySelector('.in');if(!n)return;let was=false;
+new MutationObserver(()=>{const on=sh.classList.contains('on');if(on&&!was)stag([...n.children]);was=on}).observe(sh,{attributes:true,attributeFilter:['class']});
+new MutationObserver(m=>stag(m.flatMap(r=>[...r.addedNodes]))).observe(n,{childList:true})})})();
+/* 3D Tilt (touch) */
+(()=>{const set=(c,x,y)=>{c.style.setProperty('--ry',x+'deg');c.style.setProperty('--rx',y+'deg')},flat=()=>document.querySelectorAll('.card').forEach(c=>set(c,0,0));
+addEventListener('pointerdown',e=>{const c=e.target.closest('.card');if(!c||RM||e.target.closest('button'))return;const r=c.getBoundingClientRect();set(c,((e.clientX-r.left)/r.width-.5)*18,(.5-(e.clientY-r.top)/r.height)*18)});
+addEventListener('pointerup',()=>setTimeout(flat,300));addEventListener('pointercancel',flat)})();
 </script></body></html>
